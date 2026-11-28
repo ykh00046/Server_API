@@ -51,7 +51,9 @@
 
 ## 2. 서버 시작 / 중지
 
-### 방법 1: Manager GUI (권장)
+### 방법 1: Manager GUI (deploy-ops 미설치 PC)
+
+> 운영 PC는 `deploy-ops`의 작업 스케줄러로 돈다(`deploy-ops/README.md`). 그 모드에서 매니저는 관찰만 한다.
 
 ```bash
 # 프로젝트 루트에서
@@ -627,10 +629,7 @@ _api_cache = TTLCache(maxsize=200, ttl=300)  # TTL: 초 단위
 
 ### Rate Limit 변경
 
-`shared/config.py`:
-```python
-RATE_LIMIT_API = 60    # 일반 API 분당 요청 수
-```
+`shared/rate_limiter.py`의 전역 인스턴스(읽기 600/분 `read_rate_limiter`, 그 외 60/분 `api_rate_limiter`)를 바꾼다. `shared/config.py`의 `RATE_LIMIT_API` 상수는 이 인스턴스가 읽지 않는다.
 
 ### Watcher 실행 간격 변경
 

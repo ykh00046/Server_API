@@ -211,7 +211,7 @@ curl "http://localhost:8001/records?limit=100&cursor=eyJkIjogIjIwMjYtMDEtMjAifQ=
 
 | 파라미터 | 타입 | 필수 | 기본값 | 설명 |
 |---------|------|------|--------|------|
-| `limit` | int | X | 1000 | 조회 건수 (1-5000) |
+| `limit` | int | X | 5000 | 조회 건수 (1-5000) |
 
 **예제:**
 ```bash
@@ -1034,7 +1034,8 @@ def process_all_records():
 
 | 엔드포인트 | 제한 | 윈도우 |
 |-----------|------|--------|
-| 기타 모든 API | 60 requests | 1분 (IP 기준) |
+| 읽기 (GET/HEAD/OPTIONS) | 600 requests | 1분 (IP 기준) |
+| 그 외 (쓰기) | 60 requests | 1분 (IP 기준) |
 
 ### 9.2 응답 헤더
 
@@ -1101,7 +1102,8 @@ def safe_get(path, params=None, max_retries=3):
 
 | 엔드포인트 | 제한 | 초과 시 응답 |
 |-----------|------|-------------|
-| 기타 API | 60 req/min per IP | 429 Too Many Requests |
+| 읽기 (GET/HEAD/OPTIONS) | 600 req/min per IP | 429 Too Many Requests |
+| 그 외 (쓰기) | 60 req/min per IP | 429 Too Many Requests |
 
 **Rate Limit 초과 시 응답:**
 ```json
@@ -1153,14 +1155,14 @@ with open("export.csv", "w", newline="", encoding="utf-8") as f:
 
 | 메서드 | 엔드포인트 | 설명 | Rate Limit |
 |--------|-----------|------|------------|
-| GET | `/` | API 상태 | 60/min |
+| GET | `/` | API 상태 | 600/min |
 | GET | `/healthz` | 상세 헬스 체크 | 제외 |
-| GET | `/records` | 레코드 목록 (lot_number, min/max_quantity 필터 추가) | 60/min |
-| GET | `/records/{item_code}` | 특정 제품 레코드 | 60/min |
-| GET | `/items` | 제품 목록 | 60/min |
-| GET | `/summary/monthly_total` | 월별 총 생산량 | 60/min |
-| GET | `/summary/by_item` | 기간별 제품별 생산량 | 60/min |
-| GET | `/summary/monthly_by_item` | 월별 제품별 생산량 | 60/min |
+| GET | `/records` | 레코드 목록 (lot_number, min/max_quantity 필터 추가) | 600/min |
+| GET | `/records/{item_code}` | 특정 제품 레코드 | 600/min |
+| GET | `/items` | 제품 목록 | 600/min |
+| GET | `/summary/monthly_total` | 월별 총 생산량 | 600/min |
+| GET | `/summary/by_item` | 기간별 제품별 생산량 | 600/min |
+| GET | `/summary/monthly_by_item` | 월별 제품별 생산량 | 600/min |
 
 ### v1.0.2 새로운 기능
 

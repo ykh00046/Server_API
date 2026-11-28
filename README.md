@@ -9,6 +9,7 @@
 - **API Server**: FastAPI REST API (GZip 압축, 캐싱, Rate Limiting, Cursor Pagination)
 - **DB Watcher**: DB 변경 감지 → 인덱스 자동 복구 → 24시간마다 ANALYZE
 - **Manager**: 통합 서버 관리 GUI (시스템 트레이 지원)
+- **Anomaly Detection**: 이상 탐지(`/anomaly/*`, `ANOMALY_ENABLED` 기본 켜짐) · **Webhook 알림**(`/notifications/*`)
 
 > 화면(현황·문서 조회/Excel·수동 실행·챗봇)은 별도 프로젝트 **Dashboard-Raw_material**(8503, `/data-hub`)이 서빙한다.
 > Server_API 자체 Streamlit 대시보드(8502)와 Gemini 챗 API는 2026-10 폐지됨(dashboard-8502-sunset).
@@ -76,7 +77,11 @@ MATERIALS_RUN_ENABLED=false
 
 ## 실행
 
-### 방법 1: 매니저 (운용 PC 권장)
+### 운영 PC: 작업 스케줄러 + git 자동 배포 (`deploy-ops/`)
+
+운영 PC는 `deploy-ops`가 등록한 작업 4개(`ProductionHubApi`·`ProductionHubPortal`·`ProductionHubWatcher`·10분마다 도는 `ProductionHubUpdate`)로 돈다. **`main`에 push하면 약 10분 안에 운영에 반영된다.** 이 모드(`deploy-ops\.service-mode`)에서 매니저는 관찰만 하고 `update.bat`은 안내만 한다. 상세는 [deploy-ops/README.md](deploy-ops/README.md).
+
+### 방법 1: 매니저 (deploy-ops 미설치 PC·개발용)
 
 트레이 통합 관리 GUI. API·포털(봇)을 한 곳에서 제어. **더블클릭만으로** 기동:
 
@@ -88,7 +93,7 @@ MATERIALS_RUN_ENABLED=false
 | `install.bat` | (최초 1회) 의존성 설치 |
 
 - 접속: API 문서 http://localhost:8000/docs. 화면(자재요청/액상바인더출고 조회)은 Dashboard-Raw_material `/data-hub`.
-- **포털 봇 설정·검색 프로필(시간대별 멀티 키워드)·수동 실행**은 매니저 **⚙️ Settings** / **Portal 패널**에서. (봇 단독 GUI는 제거됨 — CLI는 `main.py --schedule`/`--auto`)
+- **포털 봇 설정·검색 프로필(시간대별 멀티 키워드)·수동 실행**은 매니저 **⚙️ Settings** / **Portal 패널**에서. (봇 단독 GUI는 제거됨 — CLI는 `main.py --schedule`/`--auto`) 같은 키워드의 수집이 이미 돌고 있으면 새 실행은 시작하지 않고 종료 코드 3으로 끝난다(2026-11-27, `webcloring-pdf/CHANGELOG.md`).
 - 자재·바인더 데이터는 봇이 종료 시 `POST /materials/backup`·`/binder/backup`으로 전송(문서번호 upsert). 목록·실행 이력·Excel 다운로드는 Dashboard-Raw_material `/data-hub`에서. 상세는 [운영 매뉴얼 §11](docs/specs/operations_manual.md).
 
 ### 방법 2: 개별 실행 (수동/디버그)
@@ -116,7 +121,8 @@ python tools/watcher.py --daemon --interval 3600
 ### Rate Limiting
 | 엔드포인트 | 제한 | 응답 헤더 |
 |-----------|------|----------|
-| 기타 | 60 req/min | `X-RateLimit-Remaining` |
+| 읽기 (GET/HEAD/OPTIONS) | 600 req/min (IP 기준) | `X-RateLimit-Remaining` |
+| 그 외 (쓰기) | 60 req/min (IP 기준) | `X-RateLimit-Remaining` |
 
 ### REST API
 
@@ -133,6 +139,8 @@ python tools/watcher.py --daemon --interval 3600
 | GET | `/materials/{doc_number}` | 자재요청 단건 조회 |
 | POST | `/materials/run` | 봇 자동화 수동 실행 (opt-in, `MATERIALS_RUN_ENABLED`) |
 | GET | `/materials/runs` | 백업/실행 이력 |
+| — | `/binder/...` | 액상바인더출고 데이터셋 — `/materials`와 같은 엔드포인트 묶음(`api/materials/datasets.py`) |
+| — | `/notifications/*`, `/anomaly/*` | Webhook 관리 · 이상 탐지. 전체 목록은 `/docs`(Swagger) |
 | GET | `/healthz` | 서버 상태 확인 |
 | GET | `/metrics` | Prometheus 호환 webhook 운영 메트릭 (인증 활성화 시 보호) |
 
@@ -190,8 +198,8 @@ Server_API/
 │   ├── main.py              # FastAPI 앱 조립 (미들웨어: auth+audit, request_id+rate_limit, CORS, GZip)
 │   ├── _audit.py            # 접근 감사 로그
 │   ├── routers/             # records / summary / system / notifications / materials / anomaly
-│   ├── tools/               # 조회 도구 함수 (items / summary / custom)
 │   ├── notifications/       # Webhook 비동기 디스패치 (큐+backoff worker)
+│   ├── anomaly/             # 이상 탐지 (detector/rules/store)
 │   └── materials/           # 자재요청 수신 (store/runs/automation, materials.db, 문서번호 upsert)
 ├── shared/
 │   ├── config.py            # 설정 상수 (.env override)
@@ -208,7 +216,8 @@ Server_API/
 │   ├── db_watcher.py        # manager 내장 워처 스레드
 │   ├── create_indexes.py    # 인덱스 생성 (REQUIRED_INDEXES SSOT 참조)
 │   └── backup_db.py         # DB 안전 백업 (mtime 안정화 후 실행)
-├── tests/                   # 30개 파일, 517 테스트
+├── deploy-ops/              # 운영 PC 작업 스케줄러 등록 + git 자동 배포
+├── tests/                   # pytest (`test_*.py`)
 ├── webcloring-pdf/          # ⮑ git submodule (INTEROJO 포털 자동화, 별도 repo)
 ├── database/                # DB 파일 및 백업 (gitignore)
 ├── docs/                    # PDCA 문서 (01-plan ~ 04-report, archive)
@@ -223,7 +232,7 @@ Server_API/
 ## 테스트
 
 ```bash
-pytest tests/ -v        # 30개 파일, 517 테스트
+pytest tests/ -v
 ```
 
 ### CI (GitHub Actions)
@@ -232,7 +241,7 @@ pytest tests/ -v        # 30개 파일, 517 테스트
 
 | Job | 내용 |
 |-----|------|
-| `lint` | `ruff check .` — 게이트 규칙(F/BLE001/I/UP/B/SIM/E501)은 `pyproject.toml`이 SSOT |
+| `lint` | `ruff check .` — 게이트 규칙(F/BLE001/I/UP/B/SIM/E501/C901)은 `pyproject.toml`이 SSOT |
 | `test` | `pytest --cov --cov-fail-under=88` — coverage floor는 CI 전용(로컬 pytest는 floor 없음) |
 
 - 측정 범위: `api` + `shared`. 구현 후 실측치는 CI 로그 참조.
@@ -261,7 +270,7 @@ SMOKE_INSTALL=1 SMOKE_RUN_HEALTH=1 tools/smoke_api.sh
 
 `requirements.txt` 전체 설치는 GUI(매니저) 의존성까지 포함하므로, API 최소 검증만 필요할 때는 `requirements-smoke.txt` 경로를 우선 사용한다.
 
-> 테스트는 30개 파일/517 케이스로 SQL 안전성·Rate Limiter·입력 검증·캐시·DB 라우팅·인증/감사·webhook·조회 도구(DB 백엔드)·집계 라우터·DB 유지보수(인덱스/ANALYZE/VACUUM)·자재 백업(upsert·문서번호 날짜·실행 트리거) 등을 커버한다. (전체 목록은 `tests/` 참조)
+> 테스트는 SQL 안전성·Rate Limiter·입력 검증·캐시·DB 라우팅·인증/감사·webhook·조회 도구(DB 백엔드)·집계 라우터·DB 유지보수(인덱스/ANALYZE/VACUUM)·자재 백업(upsert·문서번호 날짜·실행 트리거) 등을 커버한다. (전체 목록은 `tests/` 참조)
 
 ---
 
