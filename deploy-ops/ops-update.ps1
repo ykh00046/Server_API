@@ -24,6 +24,10 @@ $WatcherTask = "ProductionHubWatcher"
 $ApiPort = 8000
 $HealthUrl = "http://127.0.0.1:$ApiPort/healthz"
 
+# No credential or password window from git: fail the fetch instead (it is logged).
+$env:GIT_TERMINAL_PROMPT = "0"
+$env:GCM_INTERACTIVE = "never"
+
 function Write-Log([string]$Message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
     Add-Content -Path $Log -Value $line -Encoding UTF8
@@ -97,10 +101,28 @@ $PortalPattern = 'ops_launch\.py"?\s+portal'
 $WatcherPattern = 'ops_launch\.py"?\s+watcher'
 
 # --- single instance -------------------------------------------------------------
+function Stop-StaleRuns([int]$OlderThanMinutes) {
+    # The task runs this script through wscript.exe (run-hidden.js). When Task Scheduler
+    # ends the task (time limit, or by hand) only wscript.exe is ended and this PowerShell
+    # lives on, so a hung run would keep the mutex and block every later cycle.
+    # Stop runs of this very script that are older than the task's time limit, by PID.
+    $me = [regex]::Escape($PSCommandPath)
+    $limit = (Get-Date).AddMinutes(-$OlderThanMinutes)
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match $me -and $_.CreationDate -lt $limit } |
+        ForEach-Object {
+            Write-Log "previous run pid=$($_.ProcessId) started $($_.CreationDate.ToString('s')) is still there after $OlderThanMinutes min - stopping it"
+            & taskkill.exe /PID $_.ProcessId /T /F 2>&1 | Out-Null
+        }
+}
+
 $mutex = New-Object System.Threading.Mutex($false, "Global\ProductionHubUpdate")
 $owned = $false
 try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
-if (-not $owned) { exit 0 }
+if (-not $owned) {
+    Stop-StaleRuns 30   # same as the task's execution time limit (ops-install.ps1)
+    exit 0
+}
 
 try {
     if (-not (Test-TaskExists $ApiTask)) {
@@ -137,8 +159,11 @@ try {
     if ($NoPull) { exit 0 }
 
     # --- 3. pull-based deploy ------------------------------------------------------
-    & git.exe -C $Root fetch origin 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { exit 0 }   # offline: try again next run
+    $code = Invoke-Native "git fetch" { & git.exe -C $Root fetch origin }
+    if ($code -ne 0) {
+        Write-Log "FETCH FAILED - update check skipped this cycle, services untouched"
+        exit 0   # offline or credentials: try again next run
+    }
 
     $old = (& git.exe -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
     $new = (& git.exe -C $Root rev-parse "@{u}" 2>$null | Out-String).Trim()

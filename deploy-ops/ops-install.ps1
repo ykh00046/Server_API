@@ -93,6 +93,10 @@ $updateSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontSto
 Register-ScheduledTask -TaskName "ProductionHubUpdate" -Action $updateAction -Trigger @($every10, $atLogon) `
     -Principal $updatePrincipal -Settings $updateSettings -Force | Out-Null
 Write-Host "  registered ProductionHubUpdate ($me, every 10 min; needs this user logged on for git)"
+# Registered above in the plain hidden-PowerShell form. ensure-task-settings.ps1 (here and
+# in every update run) switches the action to the windowless launcher after a self-test.
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "ensure-task-settings.ps1") |
+    ForEach-Object { Write-Host "  $_" }
 
 Step "[4/5] firewall + service-mode marker"
 if (-not (Get-NetFirewallRule -DisplayName "ProductionHub API 8000" -ErrorAction SilentlyContinue)) {

@@ -13,6 +13,21 @@
 
 서비스 작업 3개는 실행 시간 제한 없음(PT0S), 배터리 중지 없음, 실패 시 1분 간격 3회 재시작으로 등록된다.
 
+### 업데이트 작업은 창 없이 돈다
+
+`ProductionHubUpdate`의 실행 동작은 아래 형태다.
+
+```
+C:\Windows\System32\wscript.exe //B //Nologo //E:JScript "<저장소>\deploy-ops\run-hidden.js" "<저장소>\deploy-ops\ops-update.ps1"
+```
+
+예전 형태인 `powershell.exe -WindowStyle Hidden`은 콘솔 창을 먼저 만든 뒤 숨긴다. 작업이 관리자 권한이라 그 창이 실행이 끝날 때까지 맨 앞 창 자리를 가져갔고, 그동안 일반 권한으로 도는 ERP 실행기의 마우스 조작이 실패했다(2026-12-04). `run-hidden.js`는 PowerShell을 처음부터 숨긴 채로 띄우고 종료 코드를 그대로 돌려준다. `//B`는 빼면 안 된다(스크립트 오류 때 아무도 닫지 못하는 메시지 창이 뜬다).
+
+- 실행 동작을 정하는 곳은 `ensure-task-settings.ps1` 하나다. 매 주기 확인해 위 형태가 아니면 고치고(로그: `ProductionHubUpdate action set to windowless launcher`), 설치 스크립트도 이 파일을 부른다. 운영 PC에서 손으로 바꿔도 다음 주기에 되돌아간다. 이 변경은 서비스를 재시작하지 않는다.
+- 바꾸기 전에 도우미를 한 번 시험 실행한다. 실패하면 바꾸지 않고 `windowless launcher self-test failed`를 남긴다 — 깨진 도우미로 바뀌면 업데이트 작업이 멈춰 push로 고칠 수 없기 때문이다.
+- 작업 스케줄러가 작업을 끝내면(시간 제한 30분, 또는 수동 종료) `wscript.exe`만 끝나고 PowerShell은 남는다. 그래서 `ops-update.ps1`이 30분 넘게 남아 있는 이전 실행을 PID로 정리한다(로그: `previous run pid=... is still there`).
+- git은 자격 증명 창을 띄우지 않는다(`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`). 자격 증명이 만료되거나 네트워크가 끊기면 `FETCH FAILED`가 주기마다 남는다.
+
 ## 최초 1회 설치
 
 1. 매니저를 트레이에서 완전히 종료한다(8000을 매니저가 잡고 있으면 서비스가 뜨지 못한다).
