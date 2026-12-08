@@ -59,3 +59,9 @@ Thumbs.db
 .pytest-tmp/
 .pytest_tmp/
 .tmp/
+
+# bkit plugin state (plugin disabled 2026-12-08)
+.bkit/
+.pdca-snapshots/
+.pdca-status.json
+.bkit-memory.json
