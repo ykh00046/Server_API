@@ -2,7 +2,7 @@
 
 운영 PC는 Windows 11 Home이라 업데이트 재부팅을 막을 수 없고 자동 로그인도 꺼져 있다. 예전에는 `manager.py`를 사람이 띄워야 API가 살아났기 때문에, 재부팅 뒤에는 로그인해서 매니저를 켤 때까지 8000이 내려가 있었다. 이 폴더는 서비스를 작업 스케줄러(SYSTEM, 부팅 시)로 옮기고, 개발 PC에서 `git push`만 하면 10분 안에 반영되게 한다. 유량계 대시보드(`daily-flow-app/deploy-ops`)와 같은 패턴이다.
 
-## 작업 4개
+## 작업 5개
 
 | 작업 이름 | 계정 · 시점 | 하는 일 |
 |---|---|---|
@@ -10,8 +10,11 @@
 | `ProductionHubPortal` | SYSTEM · 부팅 | 포털 봇 스케줄러 (`webcloring-pdf/main.py --schedule`) |
 | `ProductionHubWatcher` | SYSTEM · 부팅 | DB 워처 (`tools/watcher.py --daemon`, 1시간 간격) |
 | `ProductionHubUpdate` | 설치한 사용자 · 10분마다 | 감시 + 자동 배포 (`ops-update.ps1`) |
+| `ProductionHubBackup` | SYSTEM · 매일 03:00 | DB 백업 (`tools/backup_db.py`) → `database\backups` |
 
 서비스 작업 3개는 실행 시간 제한 없음(PT0S), 배터리 중지 없음, 실패 시 1분 간격 3회 재시작으로 등록된다.
+
+`ProductionHubBackup`은 `ensure-task-settings.ps1`이 없을 때만 등록하고 첫 백업을 바로 한 번 돌린다. 그래서 이미 설치된 PC에도 push만으로 추가된다. 시각을 PC에서 바꿔도 되돌리지 않는다. 한동안 끄려면 작업을 지우지 말고 '사용 안 함'으로 둔다(지우면 다시 등록된다).
 
 ### 업데이트 작업은 창 없이 돈다
 
@@ -33,7 +36,7 @@ C:\Windows\System32\wscript.exe //B //Nologo //E:JScript "<저장소>\deploy-ops
 1. 매니저를 트레이에서 완전히 종료한다(8000을 매니저가 잡고 있으면 서비스가 뜨지 못한다).
 2. `deploy-ops\ops-install.bat`을 **관리자 권한으로** 실행한다.
    - `.venv`가 없으면 만든다(Python 3.12 우선). 의존성(`requirements.lock.txt` + 봇 `requirements.txt`)을 설치한다.
-   - 작업 4개와 방화벽 규칙(8000)을 등록하고 `deploy-ops\.service-mode` 표식을 만든다.
+   - 작업 5개와 방화벽 규칙(8000)을 등록하고 `deploy-ops\.service-mode` 표식을 만든다.
 3. `http://localhost:8000/healthz` 확인.
 4. **포털 봇 첫 실행 확인**(아래).
 
@@ -84,11 +87,12 @@ SYSTEM 계정으로 봇을 1회 실행(`main.py --auto`, 매니저의 Run Now와
 - 포털 **Settings**, 작업(키워드·시각) 편집, **Run Now**는 그대로 쓴다. 스케줄(작업 시각)을 바꾼 뒤에는 포털 작업을 한 번 재시작해야 반영된다: `schtasks /End /TN ProductionHubPortal` 후 `schtasks /Run /TN ProductionHubPortal`(관리자).
 - `update.bat`은 서비스 모드에서 실행하면 안내만 하고 끝난다(서비스를 죽이고 꺼 둔 채 끝나는 것을 막는다).
 
-매니저 방식으로 되돌리려면 작업 4개를 지우고 `.service-mode`를 지운다.
+매니저 방식으로 되돌리려면 작업 5개를 지우고 `.service-mode`를 지운다.
 
 ## 로그 (운영 PC, git 밖)
 
 - `deploy-ops\logs\api.log` / `portal.log` / `watcher.log` — 각 역할의 표준 출력. 시작 때 10MB를 넘으면 `.1~.3`으로 넘긴다.
+- `deploy-ops\logs\backup.log` — 매일 백업 기록. 정상이면 `backup exited code=0`.
 - `deploy-ops\update.log` — 감시·배포 기록.
 - `logs\app.log` — API 자체 회전 로그(기존과 같음).
 

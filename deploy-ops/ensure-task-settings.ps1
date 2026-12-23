@@ -7,10 +7,12 @@
 # Exit codes: 0 = all fine, 10 = at least one task changed (caller should restart
 # the services so the running instances are replaced), 1 = could not check/change.
 #
-# It also keeps the updater task windowless (see Set-UpdateTaskWindowless below).
+# It also keeps the updater task windowless (see Set-UpdateTaskWindowless below) and
+# registers the daily DB backup task when it is missing (see Register-BackupTask below).
 param(
     [string[]]$TaskName = @("ProductionHubApi", "ProductionHubPortal", "ProductionHubWatcher"),
-    [string]$UpdateTaskName = "ProductionHubUpdate"
+    [string]$UpdateTaskName = "ProductionHubUpdate",
+    [string]$BackupTaskName = "ProductionHubBackup"
 )
 
 function Set-UpdateTaskWindowless([string]$Name) {
@@ -75,7 +77,33 @@ function Set-UpdateTaskWindowless([string]$Name) {
     }
 }
 
+function Register-BackupTask([string]$Name) {
+    # Daily DB backup (tools\backup_db.py) as SYSTEM at 03:00, after the portal runs.
+    # Registered here and not in ops-install.ps1 so that a push is enough to add it to a
+    # PC that is already installed. An existing task is left alone (its time may have been
+    # changed on the PC). The first backup runs right after registration.
+    # Like the windowless launcher, it never affects the exit code.
+    if (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) { return }
+    $run = Join-Path $PSScriptRoot "ops-run.bat"
+    if (-not (Test-Path -LiteralPath $run)) { return }
+    try {
+        $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+        $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument ('/c ""{0}" backup"' -f $run) -WorkingDirectory $root
+        $trigger = New-ScheduledTaskTrigger -Daily -At "03:00"
+        $system = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+            -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $Name -Action $action -Trigger $trigger -Principal $system `
+            -Settings $settings -ErrorAction Stop | Out-Null
+        Start-ScheduledTask -TaskName $Name -ErrorAction Stop
+        Write-Output "ensure-task-settings: ${Name} registered (SYSTEM, daily 03:00), first backup started"
+    } catch {
+        Write-Output "ensure-task-settings: could not register or start ${Name}: $($_.Exception.Message)"
+    }
+}
+
 Set-UpdateTaskWindowless $UpdateTaskName
+Register-BackupTask $BackupTaskName
 
 $changedAny = $false
 $failed = $false

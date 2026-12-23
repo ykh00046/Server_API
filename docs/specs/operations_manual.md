@@ -217,14 +217,8 @@ python tools/backup_db.py --cleanup
 
 ### 백업 스케줄링 (Windows 작업 스케줄러)
 
-```
-기본 작업 만들기
-  트리거: 매일 오전 2:00
-  동작: 프로그램 시작
-    프로그램: [프로젝트 루트]\.venv\Scripts\python.exe
-    인수:     tools/backup_db.py
-    시작 위치: [프로젝트 루트]
-```
+운영 PC에서는 `ProductionHubBackup` 작업이 매일 03:00에 자동으로 백업한다(자재·알림·이상탐지 DB 포함, 각 최근 30개).
+자동 배포가 작업을 등록하므로 따로 만들 것은 없다. 기록은 `deploy-ops\logs\backup.log`에 남는다.
 
 ### DB 복구 절차
 

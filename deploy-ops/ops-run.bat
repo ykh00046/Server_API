@@ -6,6 +6,7 @@ REM   ops-run.bat api          uvicorn api.main:app on 8000        (task Product
 REM   ops-run.bat portal       webcloring-pdf main.py --schedule    (task ProductionHubPortal)
 REM   ops-run.bat watcher      tools\watcher.py --daemon (1h)       (task ProductionHubWatcher)
 REM   ops-run.bat portal-once  one bot run (main.py --auto), used by test-portal-as-system.ps1
+REM   ops-run.bat backup       tools\backup_db.py, one run          (task ProductionHubBackup)
 REM Registered by ops-install.bat as SYSTEM / at boot, so the services come back
 REM after a Windows Update reboot without anyone logging in.
 REM
@@ -36,7 +37,8 @@ if /i "%ROLE%"=="api" goto run_api
 if /i "%ROLE%"=="portal" goto run_portal
 if /i "%ROLE%"=="portal-once" goto run_portal_once
 if /i "%ROLE%"=="watcher" goto run_watcher
-echo usage: ops-run.bat api^|portal^|watcher^|portal-once
+if /i "%ROLE%"=="backup" goto run_backup
+echo usage: ops-run.bat api^|portal^|watcher^|portal-once^|backup
 exit /b 2
 
 :run_api
@@ -62,6 +64,12 @@ set "OUT=%LOG_DIR%\watcher.log"
 call :rotate "%OUT%"
 echo [%DATE% %TIME%] ops-run watcher start >> "%OUT%"
 "%PY%" "%~dp0ops_launch.py" watcher >> "%OUT%" 2>&1 & call echo [%%DATE%% %%TIME%%] watcher exited code=%%ERRORLEVEL%% >> "%OUT%" & exit /b
+
+:run_backup
+set "OUT=%LOG_DIR%\backup.log"
+call :rotate "%OUT%"
+echo [%DATE% %TIME%] ops-run backup start >> "%OUT%"
+"%PY%" "%ROOT%\tools\backup_db.py" >> "%OUT%" 2>&1 & call echo [%%DATE%% %%TIME%%] backup exited code=%%ERRORLEVEL%% >> "%OUT%" & exit /b
 
 :rotate
 REM Keep each log under ~10MB: shift .1..3 and start fresh.
